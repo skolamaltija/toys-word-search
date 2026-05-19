@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="mt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Il-Ġugarelli - Word Search</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Quicksand', sans-serif;
+            background-color: #e0f2fe; /* Brighter sky blue background */
+            touch-action: manipulation;
+            overflow-x: hidden;
+        }
+        #game-grid-wrapper {
+            position: relative;
+            width: 100%;
+        }
+        #grid-container {
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            position: relative;
+            z-index: 10;
+        }
+        .grid-cell {
+            aspect-ratio: 1 / 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s;
+            user-select: none;
+            border-radius: 8px;
+            font-size: 1.25rem;
+            background: transparent;
+            color: #444;
+        }
+        .grid-cell:hover:not(.found) {
+            background-color: #fef3c7; /* Soft yellow hover */
+            transform: scale(1.05);
+        }
+        .grid-cell.selected {
+            background-color: #ff0055; /* Bright neon pink-red selection */
+            color: white;
+            border-radius: 50%;
+        }
+        .grid-cell.found {
+            color: #111; 
+        }
+        .word-item {
+            transition: all 0.3s ease;
+            padding: 4px 8px;
+            border-radius: 8px;
+        }
+        .word-item.found {
+            text-decoration: line-through;
+            color: #94a3b8;
+            opacity: 0.6;
+            background-color: #f1f5f9;
+        }
+        /* SVG Overlay styling */
+        #svg-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 50;
+        }
+        .word-pill {
+            fill: none;
+            stroke-linecap: round;
+            opacity: 0.45;
+            transition: all 0.3s ease;
+        }
+        .confetti {
+            position: fixed;
+            width: 12px;
+            height: 12px;
+            z-index: 100;
+        }
+        .header-gradient {
+            background: linear-gradient(90deg, #f87171, #fbbf24, #34d399, #60a5fa, #a78bfa);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8 relative">
+    <div class="max-w-4xl mx-auto relative z-10">
+        <header class="text-center mb-8">
+            <h1 class="text-5xl md:text-7xl font-bold mb-2 uppercase header-gradient italic">IL-ĠUGARELLI</h1>
+            <p class="text-xl text-orange-600 font-bold">Sib il-kliem kollha!</p>
+        </header>
+
+        <div class="flex flex-col lg:flex-row gap-8 items-start">
+            <!-- Sidebar with words -->
+            <div class="w-full lg:w-1/3 bg-white p-6 rounded-3xl shadow-xl border-4 border-orange-200">
+                <h2 class="text-3xl font-bold text-pink-500 mb-4 border-b-4 border-pink-100 pb-2">Kliem</h2>
+                <ul id="word-list" class="grid grid-cols-2 lg:grid-cols-1 gap-2"></ul>
+                <div id="win-message" class="hidden mt-6 p-4 bg-gradient-to-r from-yellow-400 to-orange-500 text-white rounded-2xl font-extrabold text-center text-xl shadow-lg">
+                    PROSIT! 🌈🎉
+                </div>
+                <button onclick="resetGame()" class="mt-6 w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-4 px-6 rounded-2xl transition-all shadow-lg active:scale-95 text-lg">
+                    New Game
+                </button>
+            </div>
+
+            <!-- Main grid -->
+            <div class="w-full lg:w-2/3 bg-white p-4 md:p-6 rounded-3xl shadow-2xl border-4 border-purple-200">
+                <div id="game-grid-wrapper">
+                    <svg id="svg-overlay"></svg>
+                    <div id="grid-container" class="gap-1 md:gap-2"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const words = ["AJRUPLAN", "ŻUGRAGA", "BALLUN", "DGĦAJSA", "KAROZZA", "PUPA", "ROTA", "VAPUR", "ĦABEL", "BOĊĊI", "ŻIBEĠ", "ORS", "TAJRA"];
+        const clues = ["Plane", "Spinning top", "Ball", "Boat", "Car", "Doll", "Bike", "Ship", "Skipping rope", "Marbles", "Beads", "Teddy", "Kite"];
+        
+        // Brighter, neon-like colors for each word found
+        const pillColors = [
+            '#ff0000', // bright red
+            '#0044ff', // bright blue
+            '#00cc00', // vivid green
+            '#ffaa00', // bright orange
+            '#aa00ff', // bright purple
+            '#ff00aa', // neon pink
+            '#00ddcc', // bright teal
+            '#ff5500', // vivid red-orange
+            '#5500ff', // vivid indigo
+            '#88ff00', // bright lime
+            '#ff00ff'  // magenta
+        ];
+
+        const gridSize = 10;
+        let grid = [];
+        let foundWords = [];
+        let selectedCells = [];
+        let storedFoundCoordinates = [];
+
+        function initGame() {
+            foundWords = [];
+            selectedCells = [];
+            storedFoundCoordinates = [];
+            document.getElementById('win-message').classList.add('hidden');
+            document.getElementById('svg-overlay').innerHTML = '';
+            generateGrid();
+            renderWordList();
+            renderGrid();
+        }
+
+        function generateGrid() {
+            grid = Array(gridSize).fill(null).map(() => Array(gridSize).fill(''));
+
+            const horizontalDirs = [{x: 1, y: 0}, {x: -1, y: 0}];
+            const verticalDirs   = [{x: 0, y: 1}, {x: 0, y: -1}];
+            const diagonalDirs   = [{x: 1, y: 1}, {x: -1, y: -1}, {x: -1, y: 1}, {x: 1, y: -1}];
+            const allDirs        = [...horizontalDirs, ...verticalDirs, ...diagonalDirs];
+
+            // Assign ~1/3 of words to each direction group
+            const shuffled = [...words].sort(() => Math.random() - 0.5);
+            const hCount = Math.round(words.length / 3);
+            const vCount = Math.round(words.length / 3);
+            const dirMap = new Map();
+            shuffled.forEach((word, i) => {
+                if (i < hCount) dirMap.set(word, horizontalDirs);
+                else if (i < hCount + vCount) dirMap.set(word, verticalDirs);
+                else dirMap.set(word, diagonalDirs);
+            });
+
+            words.forEach(word => {
+                const preferredDirs = dirMap.get(word);
+                let placed = false;
+                let attempts = 0;
+                while (!placed && attempts < 1000) {
+                    const dirs = attempts < 500 ? preferredDirs : allDirs;
+                    const direction = dirs[Math.floor(Math.random() * dirs.length)];
+                    const row = Math.floor(Math.random() * gridSize);
+                    const col = Math.floor(Math.random() * gridSize);
+
+                    if (canPlaceWord(word, row, col, direction)) {
+                        for (let i = 0; i < word.length; i++) {
+                            grid[row + (i * direction.y)][col + (i * direction.x)] = word[i];
+                        }
+                        placed = true;
+                    }
+                    attempts++;
+                }
+            });
+
+            // Fill with vibrant random letters
+            const alphabet = "AABBCDEEĖFGĠGĦHĦIIEJKLMMNNOPQRSTUVWXYŻZ";
+            for (let r = 0; r < gridSize; r++) {
+                for (let c = 0; c < gridSize; c++) {
+                    if (grid[r][c] === '') grid[r][c] = alphabet[Math.floor(Math.random() * alphabet.length)];
+                }
+            }
+        }
+
+        function canPlaceWord(word, row, col, dir) {
+            if (row + (word.length - 1) * dir.y < 0 || row + (word.length - 1) * dir.y >= gridSize) return false;
+            if (col + (word.length - 1) * dir.x < 0 || col + (word.length - 1) * dir.x >= gridSize) return false;
+
+            for (let i = 0; i < word.length; i++) {
+                const r = row + (i * dir.y);
+                const c = col + (i * dir.x);
+                if (grid[r][c] !== '' && grid[r][c] !== word[i]) return false;
+            }
+            return true;
+        }
+
+        function renderWordList() {
+            const list = document.getElementById('word-list');
+            list.innerHTML = '';
+            words.forEach((word, index) => {
+                const li = document.createElement('li');
+                li.id = `word-${word}`;
+                li.className = 'word-item text-xl font-bold uppercase tracking-wide';
+                li.textContent = word;
+                // Add a dot with the matching color
+                const dot = document.createElement('span');
+                dot.style.color = pillColors[index % pillColors.length];
+                dot.textContent = ' • ';
+                li.prepend(dot);
+                list.appendChild(li);
+            });
+        }
+
+        function renderGrid() {
+            const container = document.getElementById('grid-container');
+            container.innerHTML = '';
+            for (let r = 0; r < gridSize; r++) {
+                for (let c = 0; c < gridSize; c++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'grid-cell border border-gray-50';
+                    cell.textContent = grid[r][c];
+                    cell.id = `cell-${r}-${c}`;
+                    cell.onclick = () => handleCellClick(r, c, cell);
+                    container.appendChild(cell);
+                }
+            }
+        }
+
+        function handleCellClick(r, c, element) {
+            const index = selectedCells.findIndex(cell => cell.r === r && cell.c === c);
+            if (index > -1) {
+                selectedCells.splice(index, 1);
+                element.classList.remove('selected');
+            } else {
+                selectedCells.push({r, c, char: grid[r][c], el: element});
+                element.classList.add('selected');
+            }
+            checkSelection();
+        }
+
+        function checkSelection() {
+            if (selectedCells.length < 3) return;
+            const selectedStr = selectedCells.map(s => s.char).join('');
+            const reversedStr = selectedStr.split('').reverse().join('');
+
+            words.forEach((word, idx) => {
+                if ((selectedStr === word || reversedStr === word) && !foundWords.includes(word)) {
+                    const start = selectedCells[0];
+                    const end = selectedCells[selectedCells.length - 1];
+                    const color = pillColors[idx % pillColors.length];
+                    storedFoundCoordinates.push({start, end, color});
+                    drawPill(start, end, color);
+                    markAsFound(word);
+                }
+            });
+        }
+
+        function drawPill(start, end, color) {
+            const svg = document.getElementById('svg-overlay');
+            const startEl = document.getElementById(`cell-${start.r}-${start.c}`);
+            const endEl = document.getElementById(`cell-${end.r}-${end.c}`);
+            const container = document.getElementById('grid-container');
+
+            if (!startEl || !endEl) return;
+
+            const rectS = startEl.getBoundingClientRect();
+            const rectE = endEl.getBoundingClientRect();
+            const rectC = container.getBoundingClientRect();
+
+            const x1 = (rectS.left + rectS.width / 2) - rectC.left;
+            const y1 = (rectS.top + rectS.height / 2) - rectC.top;
+            const x2 = (rectE.left + rectE.width / 2) - rectC.left;
+            const y2 = (rectE.top + rectE.height / 2) - rectC.top;
+
+            const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+            line.setAttribute("x1", x1);
+            line.setAttribute("y1", y1);
+            line.setAttribute("x2", x2);
+            line.setAttribute("y2", y2);
+            line.setAttribute("class", "word-pill");
+            line.setAttribute("stroke", color);
+            line.setAttribute("stroke-width", rectS.width * 0.9);
+            svg.appendChild(line);
+        }
+
+        function markAsFound(word) {
+            foundWords.push(word);
+            document.getElementById(`word-${word}`).classList.add('found');
+            selectedCells.forEach(cell => {
+                cell.el.classList.remove('selected');
+                cell.el.classList.add('found');
+            });
+            selectedCells = [];
+            if (foundWords.length === words.length) {
+                document.getElementById('win-message').classList.remove('hidden');
+                triggerConfetti();
+            }
+        }
+
+        function triggerConfetti() {
+            for(let i=0; i<80; i++) {
+                const confetto = document.createElement('div');
+                confetto.className = 'confetti';
+                confetto.style.left = Math.random() * 100 + 'vw';
+                confetto.style.top = '-10px';
+                confetto.style.backgroundColor = pillColors[Math.floor(Math.random() * pillColors.length)];
+                confetto.style.borderRadius = Math.random() > 0.5 ? '50%' : '0';
+                document.body.appendChild(confetto);
+                confetto.animate([
+                    { transform: `translate3d(0,0,0) rotate(0deg)`, opacity: 1 },
+                    { transform: `translate3d(${(Math.random()-0.5)*300}px, 100vh, 0) rotate(${Math.random()*1500}deg)`, opacity: 0 }
+                ], { duration: 2500 + Math.random() * 3000 }).onfinish = () => confetto.remove();
+            }
+        }
+
+        function resetGame() { initGame(); }
+
+        window.addEventListener('resize', () => {
+            document.getElementById('svg-overlay').innerHTML = '';
+            storedFoundCoordinates.forEach(coord => drawPill(coord.start, coord.end, coord.color));
+        });
+
+        window.onload = initGame;
+    </script>
+</body>
+</html>
